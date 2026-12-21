@@ -31,11 +31,9 @@ def parse_contest_doc(html):
         url = url.split('?q=')[1].split('?')[0]
         author = 'TBD'
         teaser = teaser_span.text.strip()
-        if ' - ' in teaser:
-            splitted = teaser.split(' - ')
-            author_match = re.match('(by )?(.*)', splitted[0])
-            author = author_match.group(2)
-            teaser = splitted[1]
+        match = re.match(r'(?:by\s+)?(.*?)\s+-\s*(.*)', teaser, re.DOTALL)
+        if match:
+            author, teaser = match.groups()
         scenario = (title, url, author, teaser)
         scenarios.append(scenario)
     return scenarios
