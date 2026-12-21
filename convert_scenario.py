@@ -7,6 +7,10 @@ import logging
 import cssutils
 from bs4 import BeautifulSoup
 
+HEADER_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+LINE_BREAK = '\ue000'
+MIN_IMG_HEIGHT = 15
+
 def extract_css_styles(soup):
     cssutils.log.setLevel(logging.CRITICAL)
     styles = soup.find_all('style')
@@ -44,19 +48,37 @@ def replace_newline(text):
     return text
 
 def highlight_text(text, markup):
+    if LINE_BREAK in text:
+        lines = text.split(LINE_BREAK)
+        return LINE_BREAK.join(highlight_text(line, markup) if line.strip() else line for line in lines)
     stripped_text = text.strip()
     leading_spaces = text[:len(text) - len(text.lstrip())]
     trailing_spaces = text[len(text.rstrip()):]
     out = f'{leading_spaces}{markup}{stripped_text}{markup}{trailing_spaces}'
     return out
 
+def is_decorative_line(img):
+    match = re.search(r'(?<![\w-])height:\s*([\d.]+)px', img.get('style', ''))
+    return match is not None and float(match.group(1)) < MIN_IMG_HEIGHT
+
+def replace_line_breaks(soup):
+    for br in soup.find_all('br'):
+        single_line = br.find_parent(HEADER_TAGS + ['li', 'td', 'a']) or br.find_parent('p', class_='title')
+        br.replace_with(' ' if single_line else LINE_BREAK)
+
 def soup_to_wikidot(soup, img_prefix=''):
     css_classes = extract_css_styles(soup)
     soup = soup.body
 
+    replace_line_breaks(soup)
+
     # handle headers
-    for header in soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']):
+    for header in soup.find_all(HEADER_TAGS):
         level = int(header.name[1])
+        # move images out of the header
+        newline = '' if header.find_parent('td') else '\n\n'
+        for img in header.find_all('img'):
+            header.insert_before(newline, img.extract(), newline)
         text = header.get_text().strip()
         if text:
             header.replace_with('+' * (level + 1) + ' ' + text + '\n')
@@ -76,7 +98,7 @@ def soup_to_wikidot(soup, img_prefix=''):
     images = []
     for i, img in enumerate(soup.find_all('img')):
         text = ''
-        if 'src' in img.attrs:
+        if 'src' in img.attrs and not is_decorative_line(img):
             url = img['src']
             if url.startswith('data'):
                 _, encoded = url.split(',', 1)
@@ -139,6 +161,7 @@ def soup_to_wikidot(soup, img_prefix=''):
         table.replace_with(text)
 
     wikidot = soup.get_text()
+    wikidot = re.sub(rf'[ \xa0]*{LINE_BREAK}[ \xa0]*', '\n', wikidot)
     # clean up
     wikidot = re.sub(r'^\s*$', '', wikidot, flags=re.MULTILINE)
     wikidot = re.sub(r'\n\n\n*', '\n\n', wikidot)
