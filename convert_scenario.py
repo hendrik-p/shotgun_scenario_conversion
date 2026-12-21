@@ -3,6 +3,7 @@ import re
 import base64
 import argparse
 import logging
+from urllib.parse import urlparse, parse_qs
 
 import cssutils
 from bs4 import BeautifulSoup
@@ -66,11 +67,48 @@ def replace_line_breaks(soup):
         single_line = br.find_parent(HEADER_TAGS + ['li', 'td', 'a']) or br.find_parent('p', class_='title')
         br.replace_with(' ' if single_line else LINE_BREAK)
 
+def remove_google_redirect(url):
+    parsed = urlparse(url)
+    if parsed.netloc == 'www.google.com' and parsed.path == '/url':
+        target = parse_qs(parsed.query).get('q')
+        if target:
+            url = target[0]
+            for char in ' |[]': # these chars break Wikidot links, so escape them
+                url = url.replace(char, f'%{ord(char):02X}')
+    return url
+
+def anchor_name(element_id):
+    return re.sub(r'[^A-Za-z0-9_-]', '-', element_id)
+
+def insert_anchors(soup):
+    link_ids = {a['href'][1:] for a in soup.find_all('a', href=re.compile('^#.'))}
+    targets = soup.find_all(id=lambda element_id: element_id in link_ids)
+    for target in targets:
+        anchor = f'[[# {anchor_name(target["id"])}]]'
+        header = target if target.name in HEADER_TAGS else target.find_parent(HEADER_TAGS)
+        if header:
+            newline = '' if header.find_parent('td') else '\n'
+            header.insert_before(anchor + newline)
+        else:
+            next_tag = target.find_next_sibling(lambda tag: tag.name != 'a')
+            starts_block = target.parent.name == 'body' and next_tag and next_tag.name != 'p'
+            target.insert_before(anchor + ('\n' if starts_block else ''))
+    return {target['id'] for target in targets}
+
+def convert_internal_link(link_id, text, anchor_ids):
+    text = re.sub(r'\xa0{4,}\d+$', '', text)
+    if link_id.startswith('ftnt'):
+        text = text.replace('[', '(').replace(']', ')')
+    if not text.strip() or link_id not in anchor_ids or re.search(r'[\[\]]', text):
+        return text
+    return f'[#{anchor_name(link_id)} {text.strip()}]'
+
 def soup_to_wikidot(soup, img_prefix=''):
     css_classes = extract_css_styles(soup)
     soup = soup.body
 
     replace_line_breaks(soup)
+    anchor_ids = insert_anchors(soup)
 
     # handle headers
     for header in soup.find_all(HEADER_TAGS):
@@ -91,7 +129,10 @@ def soup_to_wikidot(soup, img_prefix=''):
             continue
         url = a['href']
         text = a.get_text().strip()
-        text = f'[[[{url} | {text}]]]'
+        if url.startswith('#'):
+            text = convert_internal_link(url[1:], text, anchor_ids)
+        else:
+            text = f'[[[{remove_google_redirect(url)} | {text}]]]'
         a.replace_with(text)
 
     # handle images
