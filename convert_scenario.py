@@ -64,7 +64,7 @@ def is_decorative_line(img):
 
 def replace_line_breaks(soup):
     for br in soup.find_all('br'):
-        single_line = br.find_parent(HEADER_TAGS + ['li', 'td', 'a']) or br.find_parent('p', class_='title')
+        single_line = br.find_parent(HEADER_TAGS + ['li', 'a']) or br.find_parent('p', class_='title')
         br.replace_with(' ' if single_line else LINE_BREAK)
 
 def remove_google_redirect(url):
@@ -103,6 +103,23 @@ def convert_internal_link(link_id, text, anchor_ids):
         return text
     return f'[#{anchor_name(link_id)} {text.strip()}]'
 
+def convert_table_cell(text):
+    lines = []
+    item_number = 0
+    for line in re.split(f'[\n{LINE_BREAK}]', text):
+        line = line.strip()
+        if not line or line == '----':
+            continue
+        if line.startswith('# '):
+            item_number += 1
+            line = f'{item_number}. {line[2:]}'
+        else:
+            item_number = 0
+            if line.startswith('* '):
+                line = f'• {line[2:]}'
+        lines.append(line)
+    return ' _\n'.join(lines) or ' '
+
 def soup_to_wikidot(soup, img_prefix=''):
     css_classes = extract_css_styles(soup)
     soup = soup.body
@@ -118,7 +135,9 @@ def soup_to_wikidot(soup, img_prefix=''):
         for img in header.find_all('img'):
             header.insert_before(newline, img.extract(), newline)
         text = header.get_text().strip()
-        if text:
+        if text and header.find_parent('td'):
+            header.replace_with(highlight_text(text, '**') + '\n')
+        elif text:
             header.replace_with('+' * (level + 1) + ' ' + text + '\n')
         else:
             header.replace_with('\n')
@@ -183,7 +202,10 @@ def soup_to_wikidot(soup, img_prefix=''):
         classes = set(p['class'])
         text = p.get_text().strip()
         text = replace_newline(text) + '\n\n'
-        if 'title' in classes and text.strip():
+        if 'title' in classes and p.find_parent('td'):
+            if text.strip() and '**' not in text:
+                text = highlight_text(text, '**')
+        elif 'title' in classes and text.strip():
             text = '+ ' + text
         p.replace_with(text)
 
@@ -197,7 +219,7 @@ def soup_to_wikidot(soup, img_prefix=''):
         for tr in table.find_all('tr'):
             text += '||'
             for td in tr.find_all('td'):
-                text += td.get_text().strip() + '||'
+                text += convert_table_cell(td.get_text()) + '||'
             text += '\n'
         table.replace_with(text)
 
