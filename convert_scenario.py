@@ -144,6 +144,27 @@ def convert_table_cell(text):
         lines.append(line)
     return ' _\n'.join(lines) or ' '
 
+def convert_table(table):
+    text = ''
+    covered_rows = {} # column -> number of following rows covered by a vertically merged cell
+    for tr in table.find_all('tr'):
+        text += '||'
+        column = 0
+        for td in tr.find_all('td') + [None]:
+            while covered_rows.get(column, 0) > 0:
+                text += ' ||'
+                covered_rows[column] -= 1
+                column += 1
+            if td is None:
+                break
+            colspan = int(td.get('colspan', 1))
+            text += '||' * (colspan - 1) + convert_table_cell(td.get_text()) + '||'
+            for _ in range(colspan):
+                covered_rows[column] = int(td.get('rowspan', 1)) - 1
+                column += 1
+        text += '\n'
+    return text
+
 def soup_to_wikidot(soup, img_prefix=''):
     css_classes = extract_css_styles(soup)
     soup = soup.body
@@ -239,13 +260,7 @@ def soup_to_wikidot(soup, img_prefix=''):
 
     # handle tables
     for table in soup.find_all('table'):
-        text = ''
-        for tr in table.find_all('tr'):
-            text += '||'
-            for td in tr.find_all('td'):
-                text += convert_table_cell(td.get_text()) + '||'
-            text += '\n'
-        table.replace_with(text)
+        table.replace_with(convert_table(table))
 
     wikidot = soup.get_text()
     wikidot = re.sub(rf'[ \xa0]*{LINE_BREAK}[ \xa0]*', '\n', wikidot)
