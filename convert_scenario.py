@@ -57,7 +57,11 @@ def soup_to_wikidot(soup, img_prefix=''):
     # handle headers
     for header in soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']):
         level = int(header.name[1])
-        header.replace_with('+' * (level + 1) + ' ' + header.get_text().strip() + '\n')
+        text = header.get_text().strip()
+        if text:
+            header.replace_with('+' * (level + 1) + ' ' + text + '\n')
+        else:
+            header.replace_with('\n')
 
     # handle links
     for a in soup.find_all('a'):
@@ -116,13 +120,13 @@ def soup_to_wikidot(soup, img_prefix=''):
         classes = set(p['class'])
         text = p.get_text().strip()
         text = replace_newline(text) + '\n\n'
-        if 'title' in classes:
+        if 'title' in classes and text.strip():
             text = '+ ' + text
         p.replace_with(text)
 
     # handle horizontal rules/page breaks
     for hr in soup.find_all('hr'):
-        hr.replace_with('----')
+        hr.replace_with('\n\n----\n\n')
 
     # handle tables
     for table in soup.find_all('table'):
