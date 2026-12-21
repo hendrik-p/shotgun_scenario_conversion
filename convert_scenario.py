@@ -1,3 +1,4 @@
+import io
 import os
 import re
 import base64
@@ -7,10 +8,13 @@ from urllib.parse import urlparse, parse_qs
 
 import cssutils
 from bs4 import BeautifulSoup
+from PIL import Image
 
 HEADER_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
 LINE_BREAK = '\ue000'
 MIN_IMG_HEIGHT = 15
+MAX_IMG_SIZE = 640
+JPEG_QUALITY = 85
 
 def extract_css_styles(soup):
     cssutils.log.setLevel(logging.CRITICAL)
@@ -61,6 +65,26 @@ def highlight_text(text, markup):
 def is_decorative_line(img):
     match = re.search(r'(?<![\w-])height:\s*([\d.]+)px', img.get('style', ''))
     return match is not None and float(match.group(1)) < MIN_IMG_HEIGHT
+
+def encode_image(img, **options):
+    out = io.BytesIO()
+    img.save(out, optimize=True, **options)
+    return out.getvalue()
+
+def compress_image(img_data):
+    img = Image.open(io.BytesIO(img_data))
+    if img.mode not in ('L', 'RGB'):
+        img = img.convert('RGBA')
+        if img.getchannel('A').getextrema()[0] == 255: # no transparency
+            img = img.convert('RGB')
+    img.thumbnail((MAX_IMG_SIZE, MAX_IMG_SIZE), Image.Resampling.LANCZOS)
+    png_data = encode_image(img, format='PNG')
+    if img.mode == 'RGBA': # JPEG does not support transparency
+        return png_data, 'png'
+    jpg_data = encode_image(img, format='JPEG', quality=JPEG_QUALITY)
+    if len(jpg_data) < len(png_data):
+        return jpg_data, 'jpg'
+    return png_data, 'png'
 
 def replace_line_breaks(soup):
     for br in soup.find_all('br'):
@@ -162,8 +186,8 @@ def soup_to_wikidot(soup, img_prefix=''):
             url = img['src']
             if url.startswith('data'):
                 _, encoded = url.split(',', 1)
-                img_data = base64.b64decode(encoded)
-                img_name = f'{img_prefix}_{i}.png'
+                img_data, img_format = compress_image(base64.b64decode(encoded))
+                img_name = f'{img_prefix}_{i}.{img_format}'
                 images.append((img_name, img_data))
                 url = img_name
             text = f'[[image {url} size="medium"]]'

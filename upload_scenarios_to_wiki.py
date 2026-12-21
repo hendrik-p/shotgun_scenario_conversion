@@ -20,7 +20,7 @@ def load_scenarios(tsv_path, markdown_dir):
         title = fields[2]
         scenario_path = f'{markdown_dir}/{basename}.wd'
         scenario_text = open(scenario_path).read()
-        img_paths = glob.glob(f'{markdown_dir}/{basename}_*.png')
+        img_paths = glob.glob(f'{markdown_dir}/{basename}_*.png') + glob.glob(f'{markdown_dir}/{basename}_*.jpg')
         scenarios.append((link, title, scenario_text, img_paths))
     return scenarios
 
