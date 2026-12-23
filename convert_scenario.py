@@ -86,10 +86,12 @@ def compress_image(img_data):
         return jpg_data, 'jpg'
     return png_data, 'png'
 
+def is_single_line(element):
+    return element.find_parent(HEADER_TAGS + ['li', 'a']) or element.find_parent('p', class_='title')
+
 def replace_line_breaks(soup):
     for br in soup.find_all('br'):
-        single_line = br.find_parent(HEADER_TAGS + ['li', 'a']) or br.find_parent('p', class_='title')
-        br.replace_with(' ' if single_line else LINE_BREAK)
+        br.replace_with(' ' if is_single_line(br) else LINE_BREAK)
 
 def remove_google_redirect(url):
     parsed = urlparse(url)
@@ -187,6 +189,11 @@ def soup_to_wikidot(soup, img_prefix=''):
         else:
             header.replace_with('\n')
 
+    for title in soup.find_all('p', class_='title'):
+        if not title.find_parent('td'):
+            for img in title.find_all('img'):
+                title.insert_before('\n\n', img.extract(), '\n\n')
+
     # handle links
     for a in soup.find_all('a'):
         if not 'href' in a.attrs:
@@ -212,6 +219,8 @@ def soup_to_wikidot(soup, img_prefix=''):
                 images.append((img_name, img_data))
                 url = img_name
             text = f'[[image {url} size="medium"]]'
+            if not is_single_line(img):
+                text = f'{LINE_BREAK}{text}{LINE_BREAK}'
         img.replace_with(text)
 
     # handle stylized text
@@ -263,6 +272,8 @@ def soup_to_wikidot(soup, img_prefix=''):
         table.replace_with(convert_table(table))
 
     wikidot = soup.get_text()
+    wikidot = re.sub(r'(?<=\S)\xa0+(?=\S)', ' ', wikidot)
+    wikidot = re.sub(r'\xa0+ [ \xa0]*| +\xa0[ \xa0]*', ' ', wikidot)
     wikidot = re.sub(rf'[ \xa0]*{LINE_BREAK}[ \xa0]*', '\n', wikidot)
     # clean up
     wikidot = re.sub(r'^\s*$', '', wikidot, flags=re.MULTILINE)
